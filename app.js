@@ -1,7 +1,9 @@
 (function () {
   const KEY = "zhospar_tasks_v2";
   const CAL_KEY = "zhospar_calendar_v1";
-  const PROJ_KEY = "zhospar_projects_v1";
+  const WEEK_KEY = "zhospar_week_spans_v1";
+  const MONTH_KEY = "zhospar_month_spans_v1";
+  const PROJ_KEY = "zhospar_projects_v1"; // legacy → month
   const LANG_KEY = "zhospar_lang";
   const THEME_KEY = "zhospar_theme";
   const F = window.ZhosparFeatures || {};
@@ -41,37 +43,81 @@
   let calendarMap = loadCalendar();
   let activeDate = selectedCalDate;
   let tasks = (calendarMap[activeDate] || defaults).map((x) => ({ ...x }));
-  let weekAnchor = new Date();
-  let projects = loadProjects();
+  let weekSpans = loadWeekSpans();
+  let monthSpans = loadMonthSpans();
   let scheduleMode = "max";
 
-  function loadProjects() {
+  function dayNum(d) {
+    return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000);
+  }
+  function defaultWeekSpans() {
+    return [
+      { id: "w1", title: "Курстық жұмыс", from: 0, to: 3, start: 0, end: 4 },
+      { id: "w2", title: "Хакатон", from: 1, to: 2, start: 1, end: 3 },
+      { id: "w3", title: "Демалыс жоспары", from: 5, to: 6, start: 5, end: 7 },
+    ];
+  }
+  function loadWeekSpans() {
     try {
-      const raw = localStorage.getItem(PROJ_KEY);
+      const raw = localStorage.getItem(WEEK_KEY);
       if (raw) {
         const p = JSON.parse(raw);
         if (Array.isArray(p)) return p;
       }
     } catch (_) {}
+    return defaultWeekSpans();
+  }
+  function saveWeekSpans() {
+    localStorage.setItem(WEEK_KEY, JSON.stringify(weekSpans));
+  }
+  function defaultMonthSpans() {
     const today = new Date();
     const k = (d) => dateKey(d);
     const a = new Date(today); a.setDate(today.getDate() + 1);
     const b = new Date(today); b.setDate(today.getDate() + 3);
     const c = new Date(today); c.setDate(today.getDate() + 6);
-    const a2 = new Date(a); a2.setDate(a.getDate() + 4);
-    const b2 = new Date(b); b2.setDate(b.getDate() + 7);
-    const c2 = new Date(c); c2.setDate(c.getDate() + 3);
+    const a2 = new Date(a); a2.setDate(a.getDate() + 3);
+    const b2 = new Date(b); b2.setDate(b.getDate() + 1);
+    const c2 = new Date(c); c2.setDate(c.getDate() + 2);
     return [
-      { id: "p1", title: "Курстық жұмыс", start: dayNum(a), end: dayNum(a2) + 1, startLabel: k(a), endLabel: k(a2) },
-      { id: "p2", title: "Стартап демо", start: dayNum(b), end: dayNum(b2) + 1, startLabel: k(b), endLabel: k(b2) },
-      { id: "p3", title: "Емтихан дайындық", start: dayNum(c), end: dayNum(c2) + 1, startLabel: k(c), endLabel: k(c2) },
+      { id: "m1", title: "Курстық жұмыс", start: dayNum(a), end: dayNum(a2) + 1, startLabel: k(a), endLabel: k(a2) },
+      { id: "m2", title: "Хакатон", start: dayNum(b), end: dayNum(b2) + 1, startLabel: k(b), endLabel: k(b2) },
+      { id: "m3", title: "Демалыс сапары", start: dayNum(c), end: dayNum(c2) + 1, startLabel: k(c), endLabel: k(c2) },
     ];
   }
-  function dayNum(d) {
-    return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000);
+  function loadMonthSpans() {
+    try {
+      const raw = localStorage.getItem(MONTH_KEY) || localStorage.getItem(PROJ_KEY);
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (Array.isArray(p)) return p;
+      }
+    } catch (_) {}
+    return defaultMonthSpans();
   }
-  function saveProjects() {
-    localStorage.setItem(PROJ_KEY, JSON.stringify(projects));
+  function saveMonthSpans() {
+    localStorage.setItem(MONTH_KEY, JSON.stringify(monthSpans));
+  }
+  function wdLabel(i) {
+    return t("wd" + i);
+  }
+  function fillWeekdaySelects() {
+    ["weekFrom", "weekTo"].forEach((id, idx) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const cur = el.value;
+      el.innerHTML = "";
+      for (let i = 0; i < 7; i++) {
+        const opt = document.createElement("option");
+        opt.value = String(i);
+        opt.textContent = wdLabel(i);
+        el.appendChild(opt);
+      }
+      el.value = cur || (idx === 0 ? "0" : "3");
+    });
+  }
+  function spanRangeLabel(from, to) {
+    return `${wdLabel(from)}–${wdLabel(to)}`;
   }
 
   const formMsg = document.getElementById("formMsg");
@@ -121,8 +167,9 @@
       renderStatsPlus();
     }
     if (document.querySelector('.page[data-page="calendar"].is-active')) renderCalendar();
+    fillWeekdaySelects();
     if (document.querySelector('.page[data-page="week"].is-active')) renderWeek();
-    if (document.querySelector('.page[data-page="projects"].is-active')) renderProjects();
+    if (document.querySelector('.page[data-page="month"].is-active')) renderMonth();
   }
 
   function setLang(next) {
@@ -352,7 +399,9 @@
         title.textContent = task.title || task.id;
         const time = document.createElement("span");
         time.className = "bar-time";
-        time.textContent = `${hoursToLabel(task.start)}–${hoursToLabel(task.end)}`;
+        if (task.from != null && task.to != null) time.textContent = spanRangeLabel(task.from, task.to);
+        else if (task.startLabel && task.endLabel) time.textContent = `${task.startLabel} → ${task.endLabel}`;
+        else time.textContent = `${hoursToLabel(task.start)}–${hoursToLabel(task.end)}`;
         meta.appendChild(title);
         meta.appendChild(time);
 
@@ -847,83 +896,89 @@
     if (calDayEmpty) calDayEmpty.style.display = selectedList.length ? "none" : "block";
   }
 
-  function renderWeek() {
-    const grid = document.getElementById("weekGrid");
-    const label = document.getElementById("weekLabel");
-    const days = F.weekDates ? F.weekDates(weekAnchor) : [];
-    if (!grid || !days.length) return;
-    const mon = days[0];
-    const sun = days[6];
-    label.textContent = `${formatLongDate(mon)} — ${formatLongDate(sun)}`;
-    grid.innerHTML = "";
-    const cmpA = document.getElementById("cmpDayA");
-    const cmpB = document.getElementById("cmpDayB");
-    if (cmpA && cmpB) {
-      cmpA.innerHTML = "";
-      cmpB.innerHTML = "";
-    }
-    days.forEach((d, idx) => {
-      const key = dateKey(d);
-      const list = calendarMap[key] || [];
-      const selected = schedule(list.map((x) => ({ ...x })));
-      const conflicts = countConflicts(list);
-      const card = document.createElement("div");
-      card.className = "glass-card week-card";
-      card.innerHTML = `
-        <h3>${escapeHtml(t("wd" + idx))}</h3>
-        <p class="chart-sub">${d.getDate()}.${d.getMonth() + 1}</p>
-        <p><strong>${list.length}</strong> → <strong>${selected.length}</strong> · ${conflicts}⚠</p>
-        <ul class="day-list">${selected
-          .slice(0, 3)
-          .map((x) => `<li><span>${escapeHtml(x.title)}</span><b>${hoursToLabel(x.start)}</b></li>`)
-          .join("")}</ul>
-        <button type="button" class="btn btn-glass btn-sm" data-open-day="${key}">${escapeHtml(t("calOpenDay"))}</button>`;
-      grid.appendChild(card);
-      if (cmpA && cmpB) {
-        const opt = document.createElement("option");
-        opt.value = key;
-        opt.textContent = `${t("wd" + idx)} ${d.getDate()}`;
-        cmpA.appendChild(opt.cloneNode(true));
-        cmpB.appendChild(opt);
-      }
-    });
-    if (cmpB && cmpB.options.length > 1) cmpB.selectedIndex = Math.min(1, cmpB.options.length - 1);
+  function scheduleSpans(list) {
+    return F.scheduleProjects ? F.scheduleProjects(list) : F.scheduleMax ? F.scheduleMax(list) : schedule(list);
   }
 
-  function renderProjects() {
-    const body = document.getElementById("projBody");
-    const selectedUl = document.getElementById("projSelected");
-    const countEl = document.getElementById("projCount");
-    const tl = document.getElementById("projTimeline");
+  function renderWeekStrip(pickedIds) {
+    const strip = document.getElementById("weekStrip");
+    if (!strip) return;
+    strip.innerHTML = "";
+    for (let i = 0; i < 7; i++) {
+      const cell = document.createElement("div");
+      cell.className = "span-day";
+      const covering = weekSpans.filter((s) => s.from <= i && s.to >= i);
+      const kept = covering.filter((s) => pickedIds.has(s.id));
+      if (kept.length) cell.classList.add("is-busy");
+      else if (covering.length) cell.classList.add("is-conflict");
+      cell.innerHTML = `<strong>${escapeHtml(wdLabel(i))}</strong><span>${kept.map((s) => s.title).slice(0, 2).map(escapeHtml).join(", ") || "—"}</span>`;
+      strip.appendChild(cell);
+    }
+  }
+
+  function renderWeek() {
+    const body = document.getElementById("weekBody");
+    const empty = document.getElementById("weekEmpty");
+    const selectedUl = document.getElementById("weekSelected");
+    const countEl = document.getElementById("weekCount");
+    const tl = document.getElementById("weekTimeline");
+    if (!body) return;
+    fillWeekdaySelects();
+    body.innerHTML = "";
+    weekSpans.forEach((s) => {
+      const el = document.createElement("div");
+      el.className = "task-item";
+      el.innerHTML = `<div><strong>${escapeHtml(s.title)}</strong>
+        <span>${escapeHtml(spanRangeLabel(s.from, s.to))} · ${s.to - s.from + 1} ${escapeHtml(t("daysUnit"))}</span></div>
+        <button type="button" data-week-remove="${escapeHtml(s.id)}">${escapeHtml(t("remove"))}</button>`;
+      body.appendChild(el);
+    });
+    if (empty) empty.style.display = weekSpans.length ? "none" : "block";
+    const picked = scheduleSpans(weekSpans);
+    const ids = new Set(picked.map((x) => x.id));
+    if (countEl) countEl.textContent = String(picked.length);
+    if (selectedUl) {
+      selectedUl.innerHTML = "";
+      picked.forEach((s) => {
+        const li = document.createElement("li");
+        li.innerHTML = `<span>${escapeHtml(s.title)}</span><b>${escapeHtml(spanRangeLabel(s.from, s.to))}</b>`;
+        selectedUl.appendChild(li);
+      });
+      if (!picked.length) selectedUl.innerHTML = `<li class="dim">${escapeHtml(t("noFit"))}</li>`;
+    }
+    renderWeekStrip(ids);
+    if (tl) drawTimeline(tl, weekSpans, ids);
+  }
+
+  function renderMonth() {
+    const body = document.getElementById("monthBody");
+    const empty = document.getElementById("monthEmpty");
+    const selectedUl = document.getElementById("monthSelected");
+    const countEl = document.getElementById("monthCount");
+    const tl = document.getElementById("monthTimeline");
     if (!body) return;
     body.innerHTML = "";
-    projects.forEach((p) => {
+    monthSpans.forEach((p) => {
       const el = document.createElement("div");
       el.className = "task-item";
       el.innerHTML = `<div><strong>${escapeHtml(p.title)}</strong>
         <span>${escapeHtml(p.startLabel || "")} → ${escapeHtml(p.endLabel || "")} (${p.end - p.start} ${escapeHtml(t("daysUnit"))})</span></div>
-        <button type="button" data-proj-remove="${escapeHtml(p.id)}">${escapeHtml(t("remove"))}</button>`;
+        <button type="button" data-month-remove="${escapeHtml(p.id)}">${escapeHtml(t("remove"))}</button>`;
       body.appendChild(el);
     });
-    const picked = F.scheduleProjects ? F.scheduleProjects(projects) : schedule(projects);
+    if (empty) empty.style.display = monthSpans.length ? "none" : "block";
+    const picked = scheduleSpans(monthSpans);
     if (countEl) countEl.textContent = String(picked.length);
     if (selectedUl) {
       selectedUl.innerHTML = "";
       picked.forEach((p) => {
         const li = document.createElement("li");
-        li.innerHTML = `<span>${escapeHtml(p.title)}</span><b>${p.end - p.start}d</b>`;
+        li.innerHTML = `<span>${escapeHtml(p.title)}</span><b>${p.end - p.start} ${escapeHtml(t("daysUnit"))}</b>`;
         selectedUl.appendChild(li);
       });
+      if (!picked.length) selectedUl.innerHTML = `<li class="dim">${escapeHtml(t("noFit"))}</li>`;
     }
-    if (tl) {
-      const view = projects.map((p) => ({
-        ...p,
-        start: p.start,
-        end: p.end,
-        _dayLabel: true,
-      }));
-      drawTimeline(tl, view, new Set(picked.map((x) => x.id)));
-    }
+    if (tl) drawTimeline(tl, monthSpans, new Set(picked.map((x) => x.id)));
   }
 
   function renderStatsPlus() {
@@ -949,18 +1004,13 @@
         bestKey = key;
       }
     });
-    const weekDays = F.weekDates ? F.weekDates(new Date()) : [];
-    let weekLoad = 0;
-    weekDays.forEach((d) => {
-      (calendarMap[dateKey(d)] || []).forEach((t) => {
-        weekLoad += Math.max(0, t.end - t.start);
-      });
-    });
+    const weekFit = scheduleSpans(weekSpans).length;
+    const monthFit = scheduleSpans(monthSpans).length;
     el.innerHTML = `
-      <li><span data-i18n-skip>${escapeHtml(t("statsWorst"))}</span> <strong>${escapeHtml(worstKey)} (${Math.max(0, worst)})</strong></li>
+      <li><span>${escapeHtml(t("statsWorst"))}</span> <strong>${escapeHtml(worstKey)} (${Math.max(0, worst)})</strong></li>
       <li><span>${escapeHtml(t("statsBest"))}</span> <strong>${escapeHtml(bestKey)}</strong></li>
-      <li><span>${escapeHtml(t("statsWeekLoad"))}</span> <strong>${weekLoad.toFixed(1)} h</strong></li>
-      <li><span>${escapeHtml(t("statsProjects"))}</span> <strong>${projects.length}</strong></li>`;
+      <li><span>${escapeHtml(t("statsWeekSpans"))}</span> <strong>${weekFit}/${weekSpans.length}</strong></li>
+      <li><span>${escapeHtml(t("statsMonthSpans"))}</span> <strong>${monthFit}/${monthSpans.length}</strong></li>`;
   }
 
   function openMenu() {
@@ -982,9 +1032,10 @@
     else openMenu();
   }
 
-  const PAGES = ["today", "day", "week", "projects", "tools", "calendar", "stats", "how", "why", "help"];
+  const PAGES = ["today", "day", "week", "month", "tools", "calendar", "stats", "how", "why", "help"];
   function showPage(name) {
-    const page = PAGES.includes(name) ? name : "today";
+    const raw = name === "projects" ? "month" : name;
+    const page = PAGES.includes(raw) ? raw : "today";
     document.querySelectorAll(".page").forEach((el) => {
       el.classList.toggle("is-active", el.dataset.page === page);
     });
@@ -1002,7 +1053,7 @@
     }
     if (page === "calendar") renderCalendar();
     if (page === "week") renderWeek();
-    if (page === "projects") renderProjects();
+    if (page === "month") renderMonth();
   }
 
   document.getElementById("taskForm").addEventListener("submit", (e) => {
@@ -1096,115 +1147,102 @@
     renderCalendar();
   });
 
-  document.getElementById("weekPrev").addEventListener("click", () => {
-    weekAnchor = new Date(weekAnchor);
-    weekAnchor.setDate(weekAnchor.getDate() - 7);
-    renderWeek();
-  });
-  document.getElementById("weekNext").addEventListener("click", () => {
-    weekAnchor = new Date(weekAnchor);
-    weekAnchor.setDate(weekAnchor.getDate() + 7);
-    renderWeek();
-  });
-  document.getElementById("weekOptimize").addEventListener("click", () => {
-    const days = F.weekDates ? F.weekDates(weekAnchor) : [];
-    days.forEach((d) => {
-      const key = dateKey(d);
-      const list = (calendarMap[key] || []).map((x) => ({ ...x }));
-      if (!list.length) return;
-      const picked = schedule(list);
-      const ids = new Set(picked.map((x) => x.id));
-      calendarMap[key] = list.filter((x) => ids.has(x.id));
+  document.getElementById("weekForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const title = document.getElementById("weekTitle").value.trim();
+    let from = Number(document.getElementById("weekFrom").value);
+    let to = Number(document.getElementById("weekTo").value);
+    if (!title) return showMsg(document.getElementById("weekMsg"), t("needTitle"), false);
+    if (to < from) {
+      const tmp = from;
+      from = to;
+      to = tmp;
+    }
+    weekSpans.push({
+      id: "w" + ++idSeq,
+      title,
+      from,
+      to,
+      start: from,
+      end: to + 1,
     });
-    saveCalendar();
-    if (calendarMap[activeDate]) tasks = calendarMap[activeDate].map((x) => ({ ...x }));
+    saveWeekSpans();
+    e.target.reset();
+    fillWeekdaySelects();
+    document.getElementById("weekFrom").value = "0";
+    document.getElementById("weekTo").value = "3";
+    showMsg(document.getElementById("weekMsg"), t("added"), true);
     renderWeek();
-    solve();
   });
-  document.getElementById("weekGrid").addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-open-day]");
+  document.getElementById("weekBody").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-week-remove]");
     if (!btn) return;
-    setActiveDate(btn.getAttribute("data-open-day"));
-    showPage("day");
+    weekSpans = weekSpans.filter((x) => x.id !== btn.getAttribute("data-week-remove"));
+    saveWeekSpans();
+    renderWeek();
   });
-  document.querySelectorAll("[data-week-tpl]").forEach((btn) => {
+  document.getElementById("weekClear").addEventListener("click", () => {
+    weekSpans = [];
+    saveWeekSpans();
+    renderWeek();
+  });
+  document.getElementById("weekSolve").addEventListener("click", renderWeek);
+  document.querySelectorAll("[data-week-sample]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const kind = btn.getAttribute("data-week-tpl");
-      const tpl = (F.TEMPLATES && F.TEMPLATES[kind]) || [];
-      const days = F.weekDates ? F.weekDates(weekAnchor) : [];
-      days.forEach((d, i) => {
-        if (i >= 5) return;
-        const key = dateKey(d);
-        calendarMap[key] = tpl.map((x, j) => ({
-          id: "tpl" + ++idSeq + "_" + j,
-          title: x.title,
-          start: x.start,
-          end: x.end,
-        }));
-      });
-      saveCalendar();
-      if (calendarMap[activeDate]) tasks = calendarMap[activeDate].map((x) => ({ ...x }));
+      weekSpans = defaultWeekSpans().map((x) => ({ ...x, id: "w" + ++idSeq }));
+      saveWeekSpans();
       renderWeek();
-      showMsg(formMsg, t("loaded"), true);
-    });
-  });
-  document.getElementById("btnWeekCompare").addEventListener("click", () => {
-    const a = document.getElementById("cmpDayA").value;
-    const b = document.getElementById("cmpDayB").value;
-    const la = calendarMap[a] || [];
-    const lb = calendarMap[b] || [];
-    const fa = schedule(la).length;
-    const fb = schedule(lb).length;
-    const ca = countConflicts(la);
-    const cb = countConflicts(lb);
-    document.getElementById("weekCompareOut").textContent = t("weekCompareOut", {
-      a,
-      b,
-      fa,
-      fb,
-      ca,
-      cb,
-      na: la.length,
-      nb: lb.length,
+      showMsg(document.getElementById("weekMsg"), t("loaded"), true);
     });
   });
 
-  document.getElementById("projForm").addEventListener("submit", (e) => {
+  document.getElementById("monthForm").addEventListener("submit", (e) => {
     e.preventDefault();
-    const title = document.getElementById("projTitle").value.trim();
-    const startStr = document.getElementById("projStart").value;
-    const days = Number(document.getElementById("projDays").value) || 1;
-    if (!title || !startStr) return;
-    const startD = new Date(startStr + "T12:00:00");
-    const endD = new Date(startD);
-    endD.setDate(endD.getDate() + Math.max(1, days) - 1);
-    projects.push({
-      id: "p" + ++idSeq,
+    const title = document.getElementById("monthTitle").value.trim();
+    const startStr = document.getElementById("monthStart").value;
+    const endStr = document.getElementById("monthEnd").value;
+    if (!title || !startStr || !endStr) return;
+    let startD = new Date(startStr + "T12:00:00");
+    let endD = new Date(endStr + "T12:00:00");
+    if (endD < startD) {
+      const tmp = startD;
+      startD = endD;
+      endD = tmp;
+    }
+    monthSpans.push({
+      id: "m" + ++idSeq,
       title,
       start: dayNum(startD),
       end: dayNum(endD) + 1,
       startLabel: dateKey(startD),
       endLabel: dateKey(endD),
     });
-    saveProjects();
+    saveMonthSpans();
     e.target.reset();
-    document.getElementById("projDays").value = "5";
-    showMsg(document.getElementById("projMsg"), t("added"), true);
-    renderProjects();
+    showMsg(document.getElementById("monthMsg"), t("added"), true);
+    renderMonth();
   });
-  document.getElementById("projBody").addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-proj-remove]");
+  document.getElementById("monthBody").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-month-remove]");
     if (!btn) return;
-    projects = projects.filter((x) => x.id !== btn.getAttribute("data-proj-remove"));
-    saveProjects();
-    renderProjects();
+    monthSpans = monthSpans.filter((x) => x.id !== btn.getAttribute("data-month-remove"));
+    saveMonthSpans();
+    renderMonth();
   });
-  document.getElementById("projClear").addEventListener("click", () => {
-    projects = [];
-    saveProjects();
-    renderProjects();
+  document.getElementById("monthClear").addEventListener("click", () => {
+    monthSpans = [];
+    saveMonthSpans();
+    renderMonth();
   });
-  document.getElementById("projSolve").addEventListener("click", renderProjects);
+  document.getElementById("monthSolve").addEventListener("click", renderMonth);
+  document.querySelectorAll("[data-month-sample]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      monthSpans = defaultMonthSpans().map((x) => ({ ...x, id: "m" + ++idSeq }));
+      saveMonthSpans();
+      renderMonth();
+      showMsg(document.getElementById("monthMsg"), t("loaded"), true);
+    });
+  });
 
   document.querySelectorAll("[data-variant]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1254,10 +1292,11 @@
 
   document.getElementById("btnExport").addEventListener("click", () => {
     const payload = {
-      version: 1,
+      version: 2,
       activeDate,
       calendarMap,
-      projects,
+      weekSpans,
+      monthSpans,
       exportedAt: new Date().toISOString(),
     };
     document.getElementById("ioArea").value = JSON.stringify(payload, null, 2);
@@ -1270,9 +1309,16 @@
         calendarMap = data.calendarMap;
         saveCalendar();
       }
-      if (Array.isArray(data.projects)) {
-        projects = data.projects;
-        saveProjects();
+      if (Array.isArray(data.weekSpans)) {
+        weekSpans = data.weekSpans;
+        saveWeekSpans();
+      }
+      if (Array.isArray(data.monthSpans)) {
+        monthSpans = data.monthSpans;
+        saveMonthSpans();
+      } else if (Array.isArray(data.projects)) {
+        monthSpans = data.projects;
+        saveMonthSpans();
       }
       if (data.activeDate) setActiveDate(data.activeDate);
       else if (calendarMap[activeDate]) tasks = (calendarMap[activeDate] || []).map((x) => ({ ...x }));

@@ -41,7 +41,7 @@
     <a href="#today" data-nav="today" data-i18n="navToday">Бүгін</a>
     <a href="#day" data-nav="day" data-i18n="navDay">Менің күнім</a>
     <a href="#week" data-nav="week" data-i18n="navWeek">Апта</a>
-    <a href="#projects" data-nav="projects" data-i18n="navProjects">Жобалар</a>
+    <a href="#month" data-nav="month" data-i18n="navMonth">Ай</a>
     <a href="#tools" data-nav="tools" data-i18n="navTools">Құралдар</a>
     <a href="#calendar" data-nav="calendar" data-i18n="navCalendar">Күнтізбе</a>
     <a href="#stats" data-nav="stats" data-i18n="navStats">Статистика</a>
@@ -72,18 +72,6 @@
       <img class="logo-img" src="logo.svg" width="34" height="34" alt="Zhospar" />
       <span class="name">Zhospar</span>
     </a>
-    <nav class="nav-desktop" aria-label="Menu">
-      <a href="#today" data-nav="today" data-i18n="navToday">Бүгін</a>
-      <a href="#day" data-nav="day" data-i18n="navDay">Менің күнім</a>
-      <a href="#week" data-nav="week" data-i18n="navWeek">Апта</a>
-      <a href="#projects" data-nav="projects" data-i18n="navProjects">Жобалар</a>
-      <a href="#tools" data-nav="tools" data-i18n="navTools">Құралдар</a>
-      <a href="#calendar" data-nav="calendar" data-i18n="navCalendar">Күнтізбе</a>
-      <a href="#stats" data-nav="stats" data-i18n="navStats">Статистика</a>
-      <a href="#how" data-nav="how" data-i18n="navHow">Қалай таңдаймыз</a>
-      <a href="#why" data-nav="why" data-i18n="navWhy">Неге жылдам</a>
-      <a href="#help" data-nav="help" data-i18n="navHelp">Көмек</a>
-    </nav>
     <div class="header-actions">
       <select id="langSelect" class="lang-select" aria-label="Language">
         <option value="kk">ҚАЗ</option>
@@ -199,58 +187,85 @@
 
     <section id="week" class="page" data-page="week">
       <div class="page-inner">
-        <h1 class="page-title" data-i18n="weekTitle">Апталық жоспар</h1>
-        <p class="page-lead" data-i18n="weekLead">Әр күнге жеке interval scheduling — бүкіл аптаны бірден оңтайлаңыз.</p>
-        <div class="toolbar glass-card week-toolbar">
-          <button type="button" class="btn btn-glass btn-sm" id="weekPrev">‹</button>
-          <strong id="weekLabel">—</strong>
-          <button type="button" class="btn btn-glass btn-sm" id="weekNext">›</button>
-          <button type="button" class="btn btn-sm" id="weekOptimize" data-i18n="weekOptimize">Аптаны оңтайла</button>
-        </div>
-        <div class="preset-row" style="margin:0.7rem 0">
-          <button type="button" class="chip-btn" data-week-tpl="study" data-i18n="tplStudy">Оқу аптасы</button>
-          <button type="button" class="chip-btn" data-week-tpl="work" data-i18n="tplWork">Жұмыс аптасы</button>
-          <button type="button" class="chip-btn" data-week-tpl="exam" data-i18n="tplExam">Емтихан аптасы</button>
-        </div>
-        <div id="weekGrid" class="week-grid"></div>
-        <div class="glass-card" style="margin-top:0.9rem">
-          <h2 data-i18n="weekCompare">Күндерді салыстыру</h2>
+        <h1 class="page-title" data-i18n="weekTitle">Апталық істер</h1>
+        <p class="page-lead" data-i18n="weekLead">Мысалы: дүйсенбі–бейсенбі, сейсенбі–сәрсенбі, жұма–жексенбі. Қабаттасатындарды greedy өзі сүзеді.</p>
+
+        <form id="weekForm" class="glass-card form-card span-form">
+          <h2 data-i18n="weekNew">Жаңа апталық іс</h2>
+          <label><span data-i18n="whatDoing">Не істейсіз?</span>
+            <input id="weekTitle" type="text" maxlength="48" required data-i18n-placeholder="weekTitlePh" placeholder="мыс. Курстық жұмыс" />
+          </label>
           <div class="time-row">
-            <label><span data-i18n="dayA">Күн A</span><select id="cmpDayA"></select></label>
-            <label><span data-i18n="dayB">Күн B</span><select id="cmpDayB"></select></label>
+            <label><span data-i18n="spanFrom">Басталу күні</span>
+              <select id="weekFrom"></select>
+            </label>
+            <label><span data-i18n="spanTo">Аяқталу күні</span>
+              <select id="weekTo"></select>
+            </label>
           </div>
-          <button type="button" class="btn" id="btnWeekCompare" data-i18n="compareBtn">Салыстыру</button>
-          <p id="weekCompareOut" class="step-text"></p>
+          <button class="btn full" type="submit" data-i18n="weekAdd">Аптаға қосу</button>
+          <p id="weekMsg" class="msg" hidden></p>
+          <div class="preset-row">
+            <button type="button" class="chip-btn" data-week-sample="demo" data-i18n="weekSample">Мысал жүктеу</button>
+          </div>
+        </form>
+
+        <div class="span-layout">
+          <div class="glass-card">
+            <div class="toolbar">
+              <h2 data-i18n="weekList">Аптадағы істер</h2>
+              <button type="button" class="btn btn-glass btn-sm" id="weekClear" data-i18n="clear">Тазалау</button>
+            </div>
+            <div id="weekBody" class="task-cards"></div>
+            <p id="weekEmpty" class="empty-soft" data-i18n="emptyList">Әзірге іс жоқ.</p>
+            <button class="btn full" type="button" id="weekSolve" data-i18n="weekOptimize">Аптаны оңтайла</button>
+          </div>
+          <div class="glass-card">
+            <p class="muted" data-i18n="weekPicked">Сыйған істер</p>
+            <p class="huge" id="weekCount">0</p>
+            <ul id="weekSelected" class="day-list"></ul>
+            <h3 class="mini-h" data-i18n="weekStripTitle">Апта жолағы</h3>
+            <div id="weekStrip" class="span-strip" aria-label="week strip"></div>
+            <div id="weekTimeline" class="timeline"></div>
+          </div>
         </div>
       </div>
     </section>
 
-    <section id="projects" class="page" data-page="projects">
+    <section id="month" class="page" data-page="month">
       <div class="page-inner">
-        <h1 class="page-title" data-i18n="projTitle">Көпкүндік жобалар</h1>
-        <p class="page-lead" data-i18n="projLead">Іс 5 немесе 8 күнге созылуы мүмкін — сол greedy: кім ерте бітсе, соны аламыз.</p>
-        <form id="projForm" class="glass-card form-card">
-          <h2 data-i18n="projNew">Жаңа жоба</h2>
-          <label><span data-i18n="projName">Атауы</span><input id="projTitle" type="text" required maxlength="48" placeholder="мыс. Курстық жұмыс" /></label>
+        <h1 class="page-title" data-i18n="monthTitle">Айлық істер</h1>
+        <p class="page-lead" data-i18n="monthLead">Көпкүндік жобалар: кім ерте бітсе — соны аламыз. Қабаттаспайтын максимал жиын.</p>
+        <form id="monthForm" class="glass-card form-card span-form">
+          <h2 data-i18n="monthNew">Жаңа айлық іс</h2>
+          <label><span data-i18n="projName">Атауы</span>
+            <input id="monthTitle" type="text" required maxlength="48" data-i18n-placeholder="monthTitlePh" placeholder="мыс. Курстық жұмыс" />
+          </label>
           <div class="time-row">
-            <label><span data-i18n="projStart">Басталу күні</span><input id="projStart" type="date" required /></label>
-            <label><span data-i18n="projDays">Ұзақтығы (күн)</span><input id="projDays" type="number" min="1" max="60" value="5" required /></label>
+            <label><span data-i18n="projStart">Басталу күні</span><input id="monthStart" type="date" required /></label>
+            <label><span data-i18n="projEnd">Аяқталу күні</span><input id="monthEnd" type="date" required /></label>
           </div>
-          <button class="btn full" type="submit" data-i18n="projAdd">Жобаны қосу</button>
-          <p id="projMsg" class="msg" hidden></p>
+          <button class="btn full" type="submit" data-i18n="monthAdd">Айға қосу</button>
+          <p id="monthMsg" class="msg" hidden></p>
+          <div class="preset-row">
+            <button type="button" class="chip-btn" data-month-sample="demo" data-i18n="monthSample">Мысал жүктеу</button>
+          </div>
         </form>
-        <div class="day-grid" style="margin-top:0.9rem;grid-template-columns:1fr 1fr">
+        <div class="span-layout">
           <div class="glass-card">
-            <div class="toolbar"><h2 data-i18n="projList">Барлық жобалар</h2>
-              <button type="button" class="btn btn-glass btn-sm" id="projClear" data-i18n="clear">Тазалау</button></div>
-            <div id="projBody" class="task-cards"></div>
-            <button class="btn full" type="button" id="projSolve" data-i18n="projSolve">Оңтайлы жобаларды таңдау</button>
+            <div class="toolbar">
+              <h2 data-i18n="monthList">Айдағы істер</h2>
+              <button type="button" class="btn btn-glass btn-sm" id="monthClear" data-i18n="clear">Тазалау</button>
+            </div>
+            <div id="monthBody" class="task-cards"></div>
+            <p id="monthEmpty" class="empty-soft" data-i18n="emptyList">Әзірге іс жоқ.</p>
+            <button class="btn full" type="button" id="monthSolve" data-i18n="monthOptimize">Айды оңтайла</button>
           </div>
           <div class="glass-card">
-            <p class="muted" data-i18n="projSelected">Таңдалған жобалар</p>
-            <p class="huge" id="projCount">0</p>
-            <ul id="projSelected" class="day-list"></ul>
-            <div id="projTimeline" class="timeline"></div>
+            <p class="muted" data-i18n="monthPicked">Сыйған істер</p>
+            <p class="huge" id="monthCount">0</p>
+            <ul id="monthSelected" class="day-list"></ul>
+            <div id="monthTimeline" class="timeline"></div>
           </div>
         </div>
       </div>
