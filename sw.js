@@ -1,9 +1,10 @@
-const CACHE = "zhospar-v20";
+const CACHE = "zhospar-v21";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./app.js",
+  "./features.js",
   "./i18n.js",
   "./manifest.json",
   "./logo.svg",

@@ -1,8 +1,10 @@
 (function () {
   const KEY = "zhospar_tasks_v2";
   const CAL_KEY = "zhospar_calendar_v1";
+  const PROJ_KEY = "zhospar_projects_v1";
   const LANG_KEY = "zhospar_lang";
   const THEME_KEY = "zhospar_theme";
+  const F = window.ZhosparFeatures || {};
 
   const defaults = [
     { id: "t1", title: "Таңғы жүгіру", start: 7, end: 8 },
@@ -39,6 +41,38 @@
   let calendarMap = loadCalendar();
   let activeDate = selectedCalDate;
   let tasks = (calendarMap[activeDate] || defaults).map((x) => ({ ...x }));
+  let weekAnchor = new Date();
+  let projects = loadProjects();
+  let scheduleMode = "max";
+
+  function loadProjects() {
+    try {
+      const raw = localStorage.getItem(PROJ_KEY);
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (Array.isArray(p)) return p;
+      }
+    } catch (_) {}
+    const today = new Date();
+    const k = (d) => dateKey(d);
+    const a = new Date(today); a.setDate(today.getDate() + 1);
+    const b = new Date(today); b.setDate(today.getDate() + 3);
+    const c = new Date(today); c.setDate(today.getDate() + 6);
+    const a2 = new Date(a); a2.setDate(a.getDate() + 4);
+    const b2 = new Date(b); b2.setDate(b.getDate() + 7);
+    const c2 = new Date(c); c2.setDate(c.getDate() + 3);
+    return [
+      { id: "p1", title: "Курстық жұмыс", start: dayNum(a), end: dayNum(a2) + 1, startLabel: k(a), endLabel: k(a2) },
+      { id: "p2", title: "Стартап демо", start: dayNum(b), end: dayNum(b2) + 1, startLabel: k(b), endLabel: k(b2) },
+      { id: "p3", title: "Емтихан дайындық", start: dayNum(c), end: dayNum(c2) + 1, startLabel: k(c), endLabel: k(c2) },
+    ];
+  }
+  function dayNum(d) {
+    return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000);
+  }
+  function saveProjects() {
+    localStorage.setItem(PROJ_KEY, JSON.stringify(projects));
+  }
 
   const formMsg = document.getElementById("formMsg");
   const empty = document.getElementById("emptyState");
@@ -82,8 +116,13 @@
     solve();
     if (document.querySelector('.page[data-page="how"].is-active')) resetLab();
     if (document.querySelector('.page[data-page="why"].is-active')) drawGrowthChart(tasks.length || 6);
-    if (document.querySelector('.page[data-page="stats"].is-active')) renderStats();
+    if (document.querySelector('.page[data-page="stats"].is-active')) {
+      renderStats();
+      renderStatsPlus();
+    }
     if (document.querySelector('.page[data-page="calendar"].is-active')) renderCalendar();
+    if (document.querySelector('.page[data-page="week"].is-active')) renderWeek();
+    if (document.querySelector('.page[data-page="projects"].is-active')) renderProjects();
   }
 
   function setLang(next) {
@@ -197,9 +236,12 @@
     localStorage.setItem(CAL_KEY, JSON.stringify(map));
     return map;
   }
+  function saveCalendar() {
+    localStorage.setItem(CAL_KEY, JSON.stringify(calendarMap));
+  }
   function save() {
     calendarMap[activeDate] = tasks.map((x) => ({ ...x }));
-    localStorage.setItem(CAL_KEY, JSON.stringify(calendarMap));
+    saveCalendar();
     if (activeDate === dateKey(new Date())) {
       localStorage.setItem(KEY, JSON.stringify(tasks));
     }
@@ -237,9 +279,11 @@
   }
 
   function sortByEnd(list) {
-    return list.slice().sort((a, b) => (a.end !== b.end ? a.end - b.end : a.start - b.start));
+    return F.sortByEnd ? F.sortByEnd(list) : list.slice().sort((a, b) => (a.end !== b.end ? a.end - b.end : a.start - b.start));
   }
   function schedule(list) {
+    if (F.scheduleVariant) return F.scheduleVariant(list, scheduleMode);
+    if (F.scheduleMax) return F.scheduleMax(list);
     const sorted = sortByEnd(list);
     const selected = [];
     let lastEnd = -Infinity;
@@ -252,7 +296,7 @@
     return selected;
   }
   function overlaps(a, b) {
-    return !(a.end <= b.start || b.end <= a.start);
+    return F.overlaps ? F.overlaps(a, b) : !(a.end <= b.start || b.end <= a.start);
   }
   function bruteForce(list) {
     const items = list.slice(0, Math.min(list.length, 16));
@@ -333,9 +377,10 @@
     tasks.forEach((task) => {
       const el = document.createElement("div");
       el.className = "task-item";
+      const star = task.priority ? " ★" : "";
       el.innerHTML = `
         <div>
-          <strong>${escapeHtml(task.title)}</strong>
+          <strong>${escapeHtml(task.title)}${star}</strong>
           <span>${hoursToLabel(task.start)} – ${hoursToLabel(task.end)}</span>
         </div>
         <button type="button" data-remove="${escapeHtml(task.id)}">${escapeHtml(t("remove"))}</button>`;
@@ -349,17 +394,58 @@
   function renderResult(selected) {
     resCount.textContent = t("tasksCount", { n: selected.length });
     resList.innerHTML = "";
+    const gapsList = document.getElementById("gapsList");
+    const conflictExplain = document.getElementById("conflictExplain");
+    const nextReminder = document.getElementById("nextReminder");
     if (!selected.length) {
       resList.innerHTML = `<li class="dim">${escapeHtml(t("noFit"))}</li>`;
       timeline.innerHTML = "";
+      if (gapsList) gapsList.innerHTML = "";
+      if (conflictExplain) conflictExplain.innerHTML = "";
+      if (nextReminder) nextReminder.textContent = "";
       return;
     }
     selected.forEach((task) => {
       const li = document.createElement("li");
-      li.innerHTML = `<span>${escapeHtml(task.title)}</span><b>${hoursToLabel(task.start)}–${hoursToLabel(task.end)}</b>`;
+      const star = task.priority ? " ★" : "";
+      li.innerHTML = `<span>${escapeHtml(task.title)}${star}</span><b>${hoursToLabel(task.start)}–${hoursToLabel(task.end)}</b>`;
       resList.appendChild(li);
     });
     drawTimeline(timeline, tasks, new Set(selected.map((x) => x.id)));
+
+    if (gapsList && F.freeGaps) {
+      gapsList.innerHTML = "";
+      const gaps = F.freeGaps(selected, 7, 22);
+      if (!gaps.length) gapsList.innerHTML = `<li class="dim">${escapeHtml(t("gapsNone"))}</li>`;
+      else {
+        gaps.forEach((g) => {
+          const li = document.createElement("li");
+          li.innerHTML = `<span>${escapeHtml(t("gapSlot"))}</span><b>${hoursToLabel(g.start)}–${hoursToLabel(g.end)}</b>`;
+          gapsList.appendChild(li);
+        });
+      }
+    }
+    if (conflictExplain && F.explainConflicts) {
+      conflictExplain.innerHTML = "";
+      F.explainConflicts(tasks, selected).forEach((ex) => {
+        if (ex.status === "kept") return;
+        const li = document.createElement("li");
+        const names = (ex.blockers || []).map((b) => b.title).join(", ") || "—";
+        li.innerHTML = `<span>${escapeHtml(ex.task.title)}</span><b>${escapeHtml(t("blockedBy", { names }))}</b>`;
+        conflictExplain.appendChild(li);
+      });
+      if (!conflictExplain.children.length) {
+        conflictExplain.innerHTML = `<li class="dim">${escapeHtml(t("noSkipped"))}</li>`;
+      }
+    }
+    if (nextReminder) {
+      const nowH = new Date().getHours() + new Date().getMinutes() / 60;
+      const upcoming = selected.filter((x) => x.start >= nowH).sort((a, b) => a.start - b.start)[0];
+      if (upcoming) {
+        const mins = Math.max(0, Math.round((upcoming.start - nowH) * 60));
+        nextReminder.textContent = t("nextIn", { title: upcoming.title, m: mins });
+      } else nextReminder.textContent = t("noUpcoming");
+    }
   }
 
   function solve() {
@@ -367,9 +453,15 @@
       resCount.textContent = t("tasksCount", { n: 0 });
       resList.innerHTML = "";
       timeline.innerHTML = "";
+      const gapsList = document.getElementById("gapsList");
+      const conflictExplain = document.getElementById("conflictExplain");
+      if (gapsList) gapsList.innerHTML = "";
+      if (conflictExplain) conflictExplain.innerHTML = "";
       updateHome();
       return;
     }
+    const hasPri = tasks.some((x) => x.priority);
+    scheduleMode = hasPri ? "priority" : "max";
     renderResult(schedule(tasks));
     updateHome();
   }
@@ -755,6 +847,122 @@
     if (calDayEmpty) calDayEmpty.style.display = selectedList.length ? "none" : "block";
   }
 
+  function renderWeek() {
+    const grid = document.getElementById("weekGrid");
+    const label = document.getElementById("weekLabel");
+    const days = F.weekDates ? F.weekDates(weekAnchor) : [];
+    if (!grid || !days.length) return;
+    const mon = days[0];
+    const sun = days[6];
+    label.textContent = `${formatLongDate(mon)} — ${formatLongDate(sun)}`;
+    grid.innerHTML = "";
+    const cmpA = document.getElementById("cmpDayA");
+    const cmpB = document.getElementById("cmpDayB");
+    if (cmpA && cmpB) {
+      cmpA.innerHTML = "";
+      cmpB.innerHTML = "";
+    }
+    days.forEach((d, idx) => {
+      const key = dateKey(d);
+      const list = calendarMap[key] || [];
+      const selected = schedule(list.map((x) => ({ ...x })));
+      const conflicts = countConflicts(list);
+      const card = document.createElement("div");
+      card.className = "glass-card week-card";
+      card.innerHTML = `
+        <h3>${escapeHtml(t("wd" + idx))}</h3>
+        <p class="chart-sub">${d.getDate()}.${d.getMonth() + 1}</p>
+        <p><strong>${list.length}</strong> → <strong>${selected.length}</strong> · ${conflicts}⚠</p>
+        <ul class="day-list">${selected
+          .slice(0, 3)
+          .map((x) => `<li><span>${escapeHtml(x.title)}</span><b>${hoursToLabel(x.start)}</b></li>`)
+          .join("")}</ul>
+        <button type="button" class="btn btn-glass btn-sm" data-open-day="${key}">${escapeHtml(t("calOpenDay"))}</button>`;
+      grid.appendChild(card);
+      if (cmpA && cmpB) {
+        const opt = document.createElement("option");
+        opt.value = key;
+        opt.textContent = `${t("wd" + idx)} ${d.getDate()}`;
+        cmpA.appendChild(opt.cloneNode(true));
+        cmpB.appendChild(opt);
+      }
+    });
+    if (cmpB && cmpB.options.length > 1) cmpB.selectedIndex = Math.min(1, cmpB.options.length - 1);
+  }
+
+  function renderProjects() {
+    const body = document.getElementById("projBody");
+    const selectedUl = document.getElementById("projSelected");
+    const countEl = document.getElementById("projCount");
+    const tl = document.getElementById("projTimeline");
+    if (!body) return;
+    body.innerHTML = "";
+    projects.forEach((p) => {
+      const el = document.createElement("div");
+      el.className = "task-item";
+      el.innerHTML = `<div><strong>${escapeHtml(p.title)}</strong>
+        <span>${escapeHtml(p.startLabel || "")} → ${escapeHtml(p.endLabel || "")} (${p.end - p.start} ${escapeHtml(t("daysUnit"))})</span></div>
+        <button type="button" data-proj-remove="${escapeHtml(p.id)}">${escapeHtml(t("remove"))}</button>`;
+      body.appendChild(el);
+    });
+    const picked = F.scheduleProjects ? F.scheduleProjects(projects) : schedule(projects);
+    if (countEl) countEl.textContent = String(picked.length);
+    if (selectedUl) {
+      selectedUl.innerHTML = "";
+      picked.forEach((p) => {
+        const li = document.createElement("li");
+        li.innerHTML = `<span>${escapeHtml(p.title)}</span><b>${p.end - p.start}d</b>`;
+        selectedUl.appendChild(li);
+      });
+    }
+    if (tl) {
+      const view = projects.map((p) => ({
+        ...p,
+        start: p.start,
+        end: p.end,
+        _dayLabel: true,
+      }));
+      drawTimeline(tl, view, new Set(picked.map((x) => x.id)));
+    }
+  }
+
+  function renderStatsPlus() {
+    const el = document.getElementById("statsPlusList");
+    if (!el) return;
+    const keys = Object.keys(calendarMap);
+    let worstKey = "—";
+    let worst = -1;
+    let bestEff = -1;
+    let bestKey = "—";
+    keys.forEach((key) => {
+      const list = calendarMap[key] || [];
+      if (!list.length) return;
+      const c = countConflicts(list);
+      const fit = schedule(list).length;
+      const eff = fit / list.length;
+      if (c > worst) {
+        worst = c;
+        worstKey = key;
+      }
+      if (eff > bestEff) {
+        bestEff = eff;
+        bestKey = key;
+      }
+    });
+    const weekDays = F.weekDates ? F.weekDates(new Date()) : [];
+    let weekLoad = 0;
+    weekDays.forEach((d) => {
+      (calendarMap[dateKey(d)] || []).forEach((t) => {
+        weekLoad += Math.max(0, t.end - t.start);
+      });
+    });
+    el.innerHTML = `
+      <li><span data-i18n-skip>${escapeHtml(t("statsWorst"))}</span> <strong>${escapeHtml(worstKey)} (${Math.max(0, worst)})</strong></li>
+      <li><span>${escapeHtml(t("statsBest"))}</span> <strong>${escapeHtml(bestKey)}</strong></li>
+      <li><span>${escapeHtml(t("statsWeekLoad"))}</span> <strong>${weekLoad.toFixed(1)} h</strong></li>
+      <li><span>${escapeHtml(t("statsProjects"))}</span> <strong>${projects.length}</strong></li>`;
+  }
+
   function openMenu() {
     document.body.classList.add("menu-open");
     navEl.classList.add("open");
@@ -774,7 +982,7 @@
     else openMenu();
   }
 
-  const PAGES = ["today", "day", "calendar", "stats", "how", "why", "help"];
+  const PAGES = ["today", "day", "week", "projects", "tools", "calendar", "stats", "how", "why", "help"];
   function showPage(name) {
     const page = PAGES.includes(name) ? name : "today";
     document.querySelectorAll(".page").forEach((el) => {
@@ -788,8 +996,13 @@
     closeMenu();
     if (page === "why") drawGrowthChart(tasks.length || 6);
     if (page === "how") resetLab();
-    if (page === "stats") renderStats();
+    if (page === "stats") {
+      renderStats();
+      renderStatsPlus();
+    }
     if (page === "calendar") renderCalendar();
+    if (page === "week") renderWeek();
+    if (page === "projects") renderProjects();
   }
 
   document.getElementById("taskForm").addEventListener("submit", (e) => {
@@ -799,10 +1012,12 @@
     const end = timeToHours(document.getElementById("taskEnd").value);
     if (!title) return showMsg(formMsg, t("needTitle"), false);
     if (!(end > start)) return showMsg(formMsg, t("needTime"), false);
-    tasks.push({ id: "t" + ++idSeq, title, start, end });
+    const priority = !!(document.getElementById("taskPriority") && document.getElementById("taskPriority").checked);
+    tasks.push({ id: "t" + ++idSeq, title, start, end, priority });
     e.target.reset();
     document.getElementById("taskStart").value = "09:00";
     document.getElementById("taskEnd").value = "10:30";
+    if (document.getElementById("taskPriority")) document.getElementById("taskPriority").checked = false;
     showMsg(formMsg, t("added"), true);
     renderList();
     solve();
@@ -879,6 +1094,193 @@
     calCursor = new Date();
     setActiveDate(today);
     renderCalendar();
+  });
+
+  document.getElementById("weekPrev").addEventListener("click", () => {
+    weekAnchor = new Date(weekAnchor);
+    weekAnchor.setDate(weekAnchor.getDate() - 7);
+    renderWeek();
+  });
+  document.getElementById("weekNext").addEventListener("click", () => {
+    weekAnchor = new Date(weekAnchor);
+    weekAnchor.setDate(weekAnchor.getDate() + 7);
+    renderWeek();
+  });
+  document.getElementById("weekOptimize").addEventListener("click", () => {
+    const days = F.weekDates ? F.weekDates(weekAnchor) : [];
+    days.forEach((d) => {
+      const key = dateKey(d);
+      const list = (calendarMap[key] || []).map((x) => ({ ...x }));
+      if (!list.length) return;
+      const picked = schedule(list);
+      const ids = new Set(picked.map((x) => x.id));
+      calendarMap[key] = list.filter((x) => ids.has(x.id));
+    });
+    saveCalendar();
+    if (calendarMap[activeDate]) tasks = calendarMap[activeDate].map((x) => ({ ...x }));
+    renderWeek();
+    solve();
+  });
+  document.getElementById("weekGrid").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-open-day]");
+    if (!btn) return;
+    setActiveDate(btn.getAttribute("data-open-day"));
+    showPage("day");
+  });
+  document.querySelectorAll("[data-week-tpl]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const kind = btn.getAttribute("data-week-tpl");
+      const tpl = (F.TEMPLATES && F.TEMPLATES[kind]) || [];
+      const days = F.weekDates ? F.weekDates(weekAnchor) : [];
+      days.forEach((d, i) => {
+        if (i >= 5) return;
+        const key = dateKey(d);
+        calendarMap[key] = tpl.map((x, j) => ({
+          id: "tpl" + ++idSeq + "_" + j,
+          title: x.title,
+          start: x.start,
+          end: x.end,
+        }));
+      });
+      saveCalendar();
+      if (calendarMap[activeDate]) tasks = calendarMap[activeDate].map((x) => ({ ...x }));
+      renderWeek();
+      showMsg(formMsg, t("loaded"), true);
+    });
+  });
+  document.getElementById("btnWeekCompare").addEventListener("click", () => {
+    const a = document.getElementById("cmpDayA").value;
+    const b = document.getElementById("cmpDayB").value;
+    const la = calendarMap[a] || [];
+    const lb = calendarMap[b] || [];
+    const fa = schedule(la).length;
+    const fb = schedule(lb).length;
+    const ca = countConflicts(la);
+    const cb = countConflicts(lb);
+    document.getElementById("weekCompareOut").textContent = t("weekCompareOut", {
+      a,
+      b,
+      fa,
+      fb,
+      ca,
+      cb,
+      na: la.length,
+      nb: lb.length,
+    });
+  });
+
+  document.getElementById("projForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const title = document.getElementById("projTitle").value.trim();
+    const startStr = document.getElementById("projStart").value;
+    const days = Number(document.getElementById("projDays").value) || 1;
+    if (!title || !startStr) return;
+    const startD = new Date(startStr + "T12:00:00");
+    const endD = new Date(startD);
+    endD.setDate(endD.getDate() + Math.max(1, days) - 1);
+    projects.push({
+      id: "p" + ++idSeq,
+      title,
+      start: dayNum(startD),
+      end: dayNum(endD) + 1,
+      startLabel: dateKey(startD),
+      endLabel: dateKey(endD),
+    });
+    saveProjects();
+    e.target.reset();
+    document.getElementById("projDays").value = "5";
+    showMsg(document.getElementById("projMsg"), t("added"), true);
+    renderProjects();
+  });
+  document.getElementById("projBody").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-proj-remove]");
+    if (!btn) return;
+    projects = projects.filter((x) => x.id !== btn.getAttribute("data-proj-remove"));
+    saveProjects();
+    renderProjects();
+  });
+  document.getElementById("projClear").addEventListener("click", () => {
+    projects = [];
+    saveProjects();
+    renderProjects();
+  });
+  document.getElementById("projSolve").addEventListener("click", renderProjects);
+
+  document.querySelectorAll("[data-variant]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      scheduleMode = btn.getAttribute("data-variant") || "max";
+      const picked = schedule(tasks);
+      const out = document.getElementById("variantOut");
+      out.innerHTML = "";
+      if (!picked.length) {
+        out.innerHTML = `<li class="dim">${escapeHtml(t("noFit"))}</li>`;
+        return;
+      }
+      picked.forEach((task) => {
+        const li = document.createElement("li");
+        li.innerHTML = `<span>${escapeHtml(task.title)}</span><b>${hoursToLabel(task.start)}–${hoursToLabel(task.end)}</b>`;
+        out.appendChild(li);
+      });
+      renderResult(picked);
+    });
+  });
+
+  document.getElementById("recurForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const title = document.getElementById("recurTitle").value.trim();
+    const start = timeToHours(document.getElementById("recurStart").value);
+    const end = timeToHours(document.getElementById("recurEnd").value);
+    const wd = Number(document.getElementById("recurWeekday").value);
+    if (!title || !(end > start)) {
+      return showMsg(document.getElementById("recurMsg"), t("needTime"), false);
+    }
+    const base = F.weekDates ? F.weekDates(new Date())[0] : new Date();
+    for (let w = 0; w < 4; w++) {
+      const d = new Date(base);
+      d.setDate(base.getDate() + wd + w * 7);
+      const key = dateKey(d);
+      const list = calendarMap[key] || [];
+      list.push({ id: "r" + ++idSeq, title, start, end, recurring: true });
+      calendarMap[key] = list;
+    }
+    saveCalendar();
+    if (calendarMap[activeDate]) tasks = calendarMap[activeDate].map((x) => ({ ...x }));
+    showMsg(document.getElementById("recurMsg"), t("recurDone"), true);
+    e.target.reset();
+    document.getElementById("recurStart").value = "09:00";
+    document.getElementById("recurEnd").value = "11:00";
+    solve();
+  });
+
+  document.getElementById("btnExport").addEventListener("click", () => {
+    const payload = {
+      version: 1,
+      activeDate,
+      calendarMap,
+      projects,
+      exportedAt: new Date().toISOString(),
+    };
+    document.getElementById("ioArea").value = JSON.stringify(payload, null, 2);
+    showMsg(document.getElementById("ioMsg"), t("exportOk"), true);
+  });
+  document.getElementById("btnImport").addEventListener("click", () => {
+    try {
+      const data = JSON.parse(document.getElementById("ioArea").value || "{}");
+      if (data.calendarMap && typeof data.calendarMap === "object") {
+        calendarMap = data.calendarMap;
+        saveCalendar();
+      }
+      if (Array.isArray(data.projects)) {
+        projects = data.projects;
+        saveProjects();
+      }
+      if (data.activeDate) setActiveDate(data.activeDate);
+      else if (calendarMap[activeDate]) tasks = (calendarMap[activeDate] || []).map((x) => ({ ...x }));
+      solve();
+      showMsg(document.getElementById("ioMsg"), t("importOk"), true);
+    } catch (_) {
+      showMsg(document.getElementById("ioMsg"), t("importFail"), false);
+    }
   });
 
   menuToggle.addEventListener("click", toggleMenu);
