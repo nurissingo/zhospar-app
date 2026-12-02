@@ -901,6 +901,13 @@ input:focus, textarea:focus {
   font-weight: 650;
 }
 .span-form { margin-bottom: 0.9rem; }
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.7rem;
+}
+.chip-list .chip-btn { cursor: pointer; }
 .span-layout {
   display: grid;
   grid-template-columns: 1fr 1fr;

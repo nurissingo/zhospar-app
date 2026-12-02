@@ -139,6 +139,41 @@
     return scheduleMax(projects);
   }
 
+  /** Room booking: conflict if same room OR same person overlaps */
+  function bookingConflicts(a, b) {
+    if (!overlaps(a, b)) return false;
+    return a.room === b.room || a.person === b.person;
+  }
+
+  function scheduleBookings(list) {
+    const sorted = sortByEnd(list);
+    const selected = [];
+    for (const b of sorted) {
+      if (selected.every((s) => !bookingConflicts(s, b))) selected.push(b);
+    }
+    return selected;
+  }
+
+  function explainBookingConflicts(all, selected) {
+    const sel = selected || scheduleBookings(all);
+    const selIds = new Set(sel.map((t) => t.id));
+    const out = [];
+    for (const b of all) {
+      if (selIds.has(b.id)) {
+        out.push({ booking: b, status: "kept" });
+        continue;
+      }
+      const blockers = sel.filter((s) => bookingConflicts(s, b));
+      const reasons = [];
+      blockers.forEach((s) => {
+        if (s.room === b.room) reasons.push("room:" + s.title);
+        if (s.person === b.person) reasons.push("person:" + s.title);
+      });
+      out.push({ booking: b, status: "skipped", blockers, reasons });
+    }
+    return out;
+  }
+
   function weekDates(anchor) {
     const d = anchor ? new Date(anchor) : new Date();
     const day = (d.getDay() + 6) % 7; // Mon=0
@@ -192,6 +227,9 @@
     freeGaps,
     explainConflicts,
     scheduleProjects,
+    bookingConflicts,
+    scheduleBookings,
+    explainBookingConflicts,
     weekDates,
     dateKey,
     TEMPLATES,

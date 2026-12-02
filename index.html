@@ -42,6 +42,7 @@
     <a href="#day" data-nav="day" data-i18n="navDay">Менің күнім</a>
     <a href="#week" data-nav="week" data-i18n="navWeek">Апта</a>
     <a href="#month" data-nav="month" data-i18n="navMonth">Ай</a>
+    <a href="#booking" data-nav="booking" data-i18n="navBooking">Брондау</a>
     <a href="#tools" data-nav="tools" data-i18n="navTools">Құралдар</a>
     <a href="#calendar" data-nav="calendar" data-i18n="navCalendar">Күнтізбе</a>
     <a href="#stats" data-nav="stats" data-i18n="navStats">Статистика</a>
@@ -266,6 +267,68 @@
             <p class="huge" id="monthCount">0</p>
             <ul id="monthSelected" class="day-list"></ul>
             <div id="monthTimeline" class="timeline"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="booking" class="page" data-page="booking">
+      <div class="page-inner">
+        <h1 class="page-title" data-i18n="bookTitle">Кабинет брондау</h1>
+        <p class="page-lead" data-i18n="bookLead">Бір кабинетте бір уақытта бір ғана брон. Бір адам бір уақытта екі жерде болмайды. Greedy ерте бітетіндерді алады.</p>
+
+        <div class="span-layout">
+          <form id="bookForm" class="glass-card form-card span-form">
+            <h2 data-i18n="bookNew">Жаңа брон</h2>
+            <label><span data-i18n="bookEvent">Іс / оқиға</span>
+              <input id="bookEvent" type="text" maxlength="48" required data-i18n-placeholder="bookEventPh" placeholder="мыс. Дәріс / Жиналыс" />
+            </label>
+            <label><span data-i18n="bookPerson">Адам</span>
+              <input id="bookPerson" type="text" maxlength="40" required data-i18n-placeholder="bookPersonPh" placeholder="мыс. Айгерім" />
+            </label>
+            <label><span data-i18n="bookRoom">Кабинет</span>
+              <select id="bookRoom"></select>
+            </label>
+            <div class="time-row">
+              <label><span data-i18n="start">Басталу</span><input id="bookStart" type="time" value="09:00" required /></label>
+              <label><span data-i18n="end">Аяқталу</span><input id="bookEnd" type="time" value="10:30" required /></label>
+            </div>
+            <button class="btn full" type="submit" data-i18n="bookAdd">Брон қосу</button>
+            <p id="bookMsg" class="msg" hidden></p>
+            <div class="preset-row">
+              <button type="button" class="chip-btn" id="bookSample" data-i18n="bookSample">Мысал жүктеу</button>
+            </div>
+          </form>
+
+          <div class="glass-card form-card">
+            <h2 data-i18n="bookRoomsTitle">Кабинеттер</h2>
+            <div class="time-row">
+              <label><span data-i18n="bookRoomName">Атауы</span>
+                <input id="bookRoomName" type="text" maxlength="24" data-i18n-placeholder="bookRoomPh" placeholder="мыс. A101" />
+              </label>
+              <button type="button" class="btn btn-glass" id="bookRoomAdd" data-i18n="bookRoomAdd">Қосу</button>
+            </div>
+            <div id="bookRoomList" class="chip-list"></div>
+          </div>
+        </div>
+
+        <div class="span-layout">
+          <div class="glass-card">
+            <div class="toolbar">
+              <h2 data-i18n="bookList">Өтінімдер</h2>
+              <button type="button" class="btn btn-glass btn-sm" id="bookClear" data-i18n="clear">Тазалау</button>
+            </div>
+            <div id="bookBody" class="task-cards"></div>
+            <p id="bookEmpty" class="empty-soft" data-i18n="emptyList">Әзірге іс жоқ.</p>
+            <button class="btn full" type="button" id="bookSolve" data-i18n="bookOptimize">Брондарды оңтайла</button>
+          </div>
+          <div class="glass-card">
+            <p class="muted" data-i18n="bookPicked">Бекітілген брондар</p>
+            <p class="huge" id="bookCount">0</p>
+            <ul id="bookSelected" class="day-list"></ul>
+            <h3 class="mini-h" data-i18n="bookWhy">Неге қабылданбады?</h3>
+            <ul id="bookConflicts" class="day-list"></ul>
+            <div id="bookTimeline" class="timeline"></div>
           </div>
         </div>
       </div>

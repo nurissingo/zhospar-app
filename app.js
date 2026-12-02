@@ -3,6 +3,8 @@
   const CAL_KEY = "zhospar_calendar_v1";
   const WEEK_KEY = "zhospar_week_spans_v1";
   const MONTH_KEY = "zhospar_month_spans_v1";
+  const BOOK_KEY = "zhospar_bookings_v1";
+  const ROOMS_KEY = "zhospar_rooms_v1";
   const PROJ_KEY = "zhospar_projects_v1"; // legacy → month
   const LANG_KEY = "zhospar_lang";
   const THEME_KEY = "zhospar_theme";
@@ -45,6 +47,8 @@
   let tasks = (calendarMap[activeDate] || defaults).map((x) => ({ ...x }));
   let weekSpans = loadWeekSpans();
   let monthSpans = loadMonthSpans();
+  let rooms = loadRooms();
+  let bookings = loadBookings();
   let scheduleMode = "max";
 
   function dayNum(d) {
@@ -119,6 +123,59 @@
   function spanRangeLabel(from, to) {
     return `${wdLabel(from)}–${wdLabel(to)}`;
   }
+  function defaultRooms() {
+    return ["A101", "B205", "Зал"];
+  }
+  function loadRooms() {
+    try {
+      const raw = localStorage.getItem(ROOMS_KEY);
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (Array.isArray(p) && p.length) return p;
+      }
+    } catch (_) {}
+    return defaultRooms();
+  }
+  function saveRooms() {
+    localStorage.setItem(ROOMS_KEY, JSON.stringify(rooms));
+  }
+  function defaultBookings() {
+    return [
+      { id: "b1", title: "Дәріс", person: "Айгерім", room: "A101", start: 9, end: 11 },
+      { id: "b2", title: "Жиналыс", person: "Нұрлан", room: "A101", start: 10, end: 12 },
+      { id: "b3", title: "Практика", person: "Айгерім", room: "B205", start: 10.5, end: 12 },
+      { id: "b4", title: "Семинар", person: "Дана", room: "Зал", start: 11, end: 13 },
+      { id: "b5", title: "Қорғау", person: "Нұрлан", room: "Зал", start: 14, end: 16 },
+      { id: "b6", title: "Кеңес", person: "Дана", room: "B205", start: 14, end: 15 },
+    ];
+  }
+  function loadBookings() {
+    try {
+      const raw = localStorage.getItem(BOOK_KEY);
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (Array.isArray(p)) return p;
+      }
+    } catch (_) {}
+    return defaultBookings();
+  }
+  function saveBookings() {
+    localStorage.setItem(BOOK_KEY, JSON.stringify(bookings));
+  }
+  function fillRoomSelect() {
+    const el = document.getElementById("bookRoom");
+    if (!el) return;
+    const cur = el.value;
+    el.innerHTML = "";
+    rooms.forEach((r) => {
+      const opt = document.createElement("option");
+      opt.value = r;
+      opt.textContent = r;
+      el.appendChild(opt);
+    });
+    if (rooms.includes(cur)) el.value = cur;
+    else if (rooms[0]) el.value = rooms[0];
+  }
 
   const formMsg = document.getElementById("formMsg");
   const empty = document.getElementById("emptyState");
@@ -168,8 +225,10 @@
     }
     if (document.querySelector('.page[data-page="calendar"].is-active')) renderCalendar();
     fillWeekdaySelects();
+    fillRoomSelect();
     if (document.querySelector('.page[data-page="week"].is-active')) renderWeek();
     if (document.querySelector('.page[data-page="month"].is-active')) renderMonth();
+    if (document.querySelector('.page[data-page="booking"].is-active')) renderBooking();
   }
 
   function setLang(next) {
@@ -981,6 +1040,78 @@
     if (tl) drawTimeline(tl, monthSpans, new Set(picked.map((x) => x.id)));
   }
 
+  function renderBooking() {
+    fillRoomSelect();
+    const roomList = document.getElementById("bookRoomList");
+    const body = document.getElementById("bookBody");
+    const empty = document.getElementById("bookEmpty");
+    const selectedUl = document.getElementById("bookSelected");
+    const conflictsUl = document.getElementById("bookConflicts");
+    const countEl = document.getElementById("bookCount");
+    const tl = document.getElementById("bookTimeline");
+    if (!body) return;
+
+    if (roomList) {
+      roomList.innerHTML = "";
+      rooms.forEach((r) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "chip-btn";
+        chip.textContent = r + " ×";
+        chip.setAttribute("data-room-remove", r);
+        roomList.appendChild(chip);
+      });
+    }
+
+    body.innerHTML = "";
+    bookings.forEach((b) => {
+      const el = document.createElement("div");
+      el.className = "task-item";
+      el.innerHTML = `<div><strong>${escapeHtml(b.title)}</strong>
+        <span>${escapeHtml(b.person)} · ${escapeHtml(b.room)} · ${hoursToLabel(b.start)}–${hoursToLabel(b.end)}</span></div>
+        <button type="button" data-book-remove="${escapeHtml(b.id)}">${escapeHtml(t("remove"))}</button>`;
+      body.appendChild(el);
+    });
+    if (empty) empty.style.display = bookings.length ? "none" : "block";
+
+    const picked = F.scheduleBookings ? F.scheduleBookings(bookings) : bookings.slice();
+    const ids = new Set(picked.map((x) => x.id));
+    if (countEl) countEl.textContent = String(picked.length);
+    if (selectedUl) {
+      selectedUl.innerHTML = "";
+      picked.forEach((b) => {
+        const li = document.createElement("li");
+        li.innerHTML = `<span>${escapeHtml(b.title)} · ${escapeHtml(b.person)}</span><b>${escapeHtml(b.room)} ${hoursToLabel(b.start)}–${hoursToLabel(b.end)}</b>`;
+        selectedUl.appendChild(li);
+      });
+      if (!picked.length) selectedUl.innerHTML = `<li class="dim">${escapeHtml(t("noFit"))}</li>`;
+    }
+    if (conflictsUl && F.explainBookingConflicts) {
+      conflictsUl.innerHTML = "";
+      F.explainBookingConflicts(bookings, picked).forEach((ex) => {
+        if (ex.status === "kept") return;
+        const roomHit = (ex.blockers || []).some((s) => s.room === ex.booking.room);
+        const personHit = (ex.blockers || []).some((s) => s.person === ex.booking.person);
+        const why = [];
+        if (roomHit) why.push(t("bookReasonRoom"));
+        if (personHit) why.push(t("bookReasonPerson"));
+        const li = document.createElement("li");
+        li.innerHTML = `<span>${escapeHtml(ex.booking.title)}</span><b>${escapeHtml(why.join(" · ") || "—")}</b>`;
+        conflictsUl.appendChild(li);
+      });
+      if (!conflictsUl.children.length) {
+        conflictsUl.innerHTML = `<li class="dim">${escapeHtml(t("noSkipped"))}</li>`;
+      }
+    }
+    if (tl) {
+      const view = bookings.map((b) => ({
+        ...b,
+        title: `${b.title} (${b.room})`,
+      }));
+      drawTimeline(tl, view, ids);
+    }
+  }
+
   function renderStatsPlus() {
     const el = document.getElementById("statsPlusList");
     if (!el) return;
@@ -1032,7 +1163,7 @@
     else openMenu();
   }
 
-  const PAGES = ["today", "day", "week", "month", "tools", "calendar", "stats", "how", "why", "help"];
+  const PAGES = ["today", "day", "week", "month", "booking", "tools", "calendar", "stats", "how", "why", "help"];
   function showPage(name) {
     const raw = name === "projects" ? "month" : name;
     const page = PAGES.includes(raw) ? raw : "today";
@@ -1054,6 +1185,7 @@
     if (page === "calendar") renderCalendar();
     if (page === "week") renderWeek();
     if (page === "month") renderMonth();
+    if (page === "booking") renderBooking();
   }
 
   document.getElementById("taskForm").addEventListener("submit", (e) => {
@@ -1244,6 +1376,66 @@
     });
   });
 
+  document.getElementById("bookForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const title = document.getElementById("bookEvent").value.trim();
+    const person = document.getElementById("bookPerson").value.trim();
+    const room = document.getElementById("bookRoom").value;
+    const start = timeToHours(document.getElementById("bookStart").value);
+    const end = timeToHours(document.getElementById("bookEnd").value);
+    if (!title || !person) return showMsg(document.getElementById("bookMsg"), t("needTitle"), false);
+    if (!room) return showMsg(document.getElementById("bookMsg"), t("bookNeedRoom"), false);
+    if (!(end > start)) return showMsg(document.getElementById("bookMsg"), t("needTime"), false);
+    bookings.push({ id: "b" + ++idSeq, title, person, room, start, end });
+    saveBookings();
+    e.target.reset();
+    document.getElementById("bookStart").value = "09:00";
+    document.getElementById("bookEnd").value = "10:30";
+    fillRoomSelect();
+    showMsg(document.getElementById("bookMsg"), t("added"), true);
+    renderBooking();
+  });
+  document.getElementById("bookBody").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-book-remove]");
+    if (!btn) return;
+    bookings = bookings.filter((x) => x.id !== btn.getAttribute("data-book-remove"));
+    saveBookings();
+    renderBooking();
+  });
+  document.getElementById("bookClear").addEventListener("click", () => {
+    bookings = [];
+    saveBookings();
+    renderBooking();
+  });
+  document.getElementById("bookSolve").addEventListener("click", renderBooking);
+  document.getElementById("bookSample").addEventListener("click", () => {
+    rooms = defaultRooms();
+    saveRooms();
+    bookings = defaultBookings().map((x) => ({ ...x, id: "b" + ++idSeq }));
+    saveBookings();
+    renderBooking();
+    showMsg(document.getElementById("bookMsg"), t("loaded"), true);
+  });
+  document.getElementById("bookRoomAdd").addEventListener("click", () => {
+    const name = document.getElementById("bookRoomName").value.trim();
+    if (!name) return;
+    if (!rooms.includes(name)) {
+      rooms.push(name);
+      saveRooms();
+    }
+    document.getElementById("bookRoomName").value = "";
+    renderBooking();
+  });
+  document.getElementById("bookRoomList").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-room-remove]");
+    if (!btn) return;
+    const name = btn.getAttribute("data-room-remove");
+    if (rooms.length <= 1) return showMsg(document.getElementById("bookMsg"), t("bookNeedRoom"), false);
+    rooms = rooms.filter((r) => r !== name);
+    saveRooms();
+    renderBooking();
+  });
+
   document.querySelectorAll("[data-variant]").forEach((btn) => {
     btn.addEventListener("click", () => {
       scheduleMode = btn.getAttribute("data-variant") || "max";
@@ -1292,11 +1484,13 @@
 
   document.getElementById("btnExport").addEventListener("click", () => {
     const payload = {
-      version: 2,
+      version: 3,
       activeDate,
       calendarMap,
       weekSpans,
       monthSpans,
+      rooms,
+      bookings,
       exportedAt: new Date().toISOString(),
     };
     document.getElementById("ioArea").value = JSON.stringify(payload, null, 2);
@@ -1319,6 +1513,14 @@
       } else if (Array.isArray(data.projects)) {
         monthSpans = data.projects;
         saveMonthSpans();
+      }
+      if (Array.isArray(data.rooms) && data.rooms.length) {
+        rooms = data.rooms;
+        saveRooms();
+      }
+      if (Array.isArray(data.bookings)) {
+        bookings = data.bookings;
+        saveBookings();
       }
       if (data.activeDate) setActiveDate(data.activeDate);
       else if (calendarMap[activeDate]) tasks = (calendarMap[activeDate] || []).map((x) => ({ ...x }));

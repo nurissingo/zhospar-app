@@ -1,4 +1,4 @@
-const CACHE = "zhospar-v22";
+const CACHE = "zhospar-v23";
 const ASSETS = [
   "./",
   "./index.html",
